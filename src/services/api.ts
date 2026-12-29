@@ -18,18 +18,31 @@ import type {
   UserSession,
   WeekBackupRecord,
 } from '../types';
+import { verifyScriptLockPassword } from '../utils/scriptLock';
 
 const GAS_URL_STORAGE_KEY = 'class_gas_api_url_v1';
 const SESSION_STORAGE_KEY = 'class_user_session_v4';
 const CACHE_PREFIX = 'class_swr_cache_v4_';
 
+export const DEFAULT_GAS_API_URL =
+  'https://script.google.com/macros/s/AKfycbyrNzmxeAxZ6u0akkBrMCMG7828C7bmMovbMHU_DcP5Nv6p2z6SrSn23rEWCgTJO85X/exec';
+
 export function getGasApiUrl(): string {
   const fromStorage = localStorage.getItem(GAS_URL_STORAGE_KEY)?.trim();
   if (fromStorage) return fromStorage;
-  return (import.meta.env.VITE_GAS_API_URL || '').trim();
+  const fromEnv = (import.meta.env.VITE_GAS_API_URL || '').trim();
+  if (fromEnv) return fromEnv;
+  return DEFAULT_GAS_API_URL;
 }
 
-export function setCustomGasApiUrl(url: string): void {
+export function isUsingCustomGasApiUrl(): boolean {
+  return Boolean(localStorage.getItem(GAS_URL_STORAGE_KEY)?.trim());
+}
+
+export function setCustomGasApiUrl(url: string, unlockPassword: string): void {
+  if (!verifyScriptLockPassword(unlockPassword)) {
+    throw new Error('Mật khẩu mở khóa cấu hình Apps Script không chính xác.');
+  }
   const cleaned = url.trim();
   if (!cleaned) {
     localStorage.removeItem(GAS_URL_STORAGE_KEY);

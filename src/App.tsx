@@ -3,13 +3,20 @@ import {
   AlertCircle,
   CheckCircle2,
   Database,
+  Eye,
+  EyeOff,
   GraduationCap,
+  KeyRound,
   Link2,
   Loader2,
+  Lock,
   RefreshCw,
+  ShieldCheck,
+  Unlock,
 } from 'lucide-react';
 import { ApiConnectionModal } from './components/ApiConnectionModal';
 import { LoginPortal } from './components/LoginPortal';
+import { verifyScriptLockPassword } from './utils/scriptLock';
 import {
   fetchDashboard,
   fetchParentPortal,
@@ -45,6 +52,10 @@ function getDashboardCacheKey(sess: UserSession | null): string {
 
 export const App: React.FC = () => {
   const [configured, setConfigured] = useState<boolean>(() => hasGasApiUrl());
+  const [setupUnlocked, setSetupUnlocked] = useState(false);
+  const [setupLockPass, setSetupLockPass] = useState('');
+  const [showSetupLockPass, setShowSetupLockPass] = useState(false);
+  const [setupLockErr, setSetupLockErr] = useState('');
   const [setupUrl, setSetupUrl] = useState('');
   const [setupTesting, setSetupTesting] = useState(false);
   const [setupErr, setSetupErr] = useState('');
@@ -123,8 +134,23 @@ export const App: React.FC = () => {
     loadData(session);
   }, [configured, session, loadData]);
 
+  function handleFirstTimeUnlock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!verifyScriptLockPassword(setupLockPass)) {
+      setSetupLockErr('Mật khẩu mở khóa không chính xác. Vui lòng thử lại.');
+      return;
+    }
+    setSetupLockErr('');
+    setSetupUnlocked(true);
+  }
+
   async function handleFirstTimeConnect(e: React.FormEvent) {
     e.preventDefault();
+    if (!setupUnlocked || !verifyScriptLockPassword(setupLockPass)) {
+      setSetupUnlocked(false);
+      setSetupLockErr('Vui lòng mở khóa trước khi nhập đường dẫn Apps Script.');
+      return;
+    }
     const cleaned = setupUrl.trim();
     if (!cleaned.startsWith('https://script.google.com/macros/s/')) {
       setSetupErr('URL phải bắt đầu bằng https://script.google.com/macros/s/... và kết thúc bằng /exec');
@@ -134,7 +160,9 @@ export const App: React.FC = () => {
     setSetupErr('');
     try {
       await testGasConnection(cleaned);
-      setCustomGasApiUrl(cleaned);
+      setCustomGasApiUrl(cleaned, setupLockPass);
+      setSetupLockPass('');
+      setSetupUnlocked(false);
       setConfigured(true);
       loadData(null);
     } catch (err) {
@@ -196,44 +224,118 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          <form onSubmit={handleFirstTimeConnect} className="mt-6 space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                URL Google Apps Script (/exec)
-              </label>
-              <div className="relative">
-                <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="url"
-                  required
-                  value={setupUrl}
-                  onChange={(e) => setSetupUrl(e.target.value)}
-                  placeholder="https://script.google.com/macros/s/AKfycb.../exec"
-                  className="glass-input w-full rounded-xl py-3 pl-10 pr-3 text-sm outline-none"
-                />
+          {!setupUnlocked ? (
+            <form onSubmit={handleFirstTimeUnlock} className="mt-6 space-y-4">
+              <div className="flex items-start gap-2.5 rounded-2xl bg-amber-50/90 p-3.5 text-xs leading-relaxed text-amber-900 ring-1 ring-amber-200/80">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div>
+                  <p className="font-bold">Cấu hình Apps Script đang được khóa cứng</p>
+                  <p className="mt-0.5 text-amber-800/90">
+                    Vui lòng nhập mật khẩu mở khóa kỹ thuật để nhập URL Google Apps Script (<code>/exec</code>).
+                  </p>
+                </div>
               </div>
-            </div>
 
-            {setupErr && (
-              <div className="flex items-start gap-2 rounded-xl bg-rose-50/90 p-3 text-xs font-medium text-rose-700 ring-1 ring-rose-200">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{setupErr}</span>
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                  Mật khẩu mở khóa *
+                </label>
+                <div className="relative">
+                  <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type={showSetupLockPass ? 'text' : 'password'}
+                    required
+                    autoFocus
+                    autoComplete="off"
+                    value={setupLockPass}
+                    onChange={(e) => {
+                      setSetupLockPass(e.target.value);
+                      if (setupLockErr) setSetupLockErr('');
+                    }}
+                    placeholder="Nhập mật khẩu mở khóa..."
+                    className="glass-input min-h-[44px] w-full rounded-xl py-3 pl-10 pr-10 text-sm outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSetupLockPass((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    title={showSetupLockPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  >
+                    {showSetupLockPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={setupTesting}
-              className="btn-glass-primary flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold disabled:opacity-60"
-            >
-              {setupTesting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" />
+              {setupLockErr && (
+                <div className="flex items-start gap-2 rounded-xl bg-rose-50/90 p-3 text-xs font-medium text-rose-700 ring-1 ring-rose-200">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{setupLockErr}</span>
+                </div>
               )}
-              Kết nối Google Sheets ngay
-            </button>
-          </form>
+
+              <button
+                type="submit"
+                className="btn-glass-primary flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold"
+              >
+                <Unlock className="h-4 w-4" />
+                Mở khóa để nhập Apps Script
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleFirstTimeConnect} className="mt-6 space-y-4">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50/85 px-3.5 py-2 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200/80">
+                <span className="inline-flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5" /> Đã mở khóa cấu hình
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetupUnlocked(false);
+                    setSetupLockPass('');
+                  }}
+                  className="rounded-lg bg-white/80 px-2 py-0.5 text-[11px] text-slate-600 ring-1 ring-slate-200"
+                >
+                  Khóa lại
+                </button>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                  URL Google Apps Script (/exec)
+                </label>
+                <div className="relative">
+                  <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="url"
+                    required
+                    value={setupUrl}
+                    onChange={(e) => setSetupUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                    className="glass-input w-full rounded-xl py-3 pl-10 pr-3 text-sm outline-none"
+                  />
+                </div>
+              </div>
+
+              {setupErr && (
+                <div className="flex items-start gap-2 rounded-xl bg-rose-50/90 p-3 text-xs font-medium text-rose-700 ring-1 ring-rose-200">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{setupErr}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={setupTesting}
+                className="btn-glass-primary flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold disabled:opacity-60"
+              >
+                {setupTesting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" />
+                )}
+                Kết nối Google Sheets ngay
+              </button>
+            </form>
+          )}
 
           <div className="glass-soft mt-5 rounded-2xl p-4 text-xs leading-relaxed text-slate-600">
             <p className="font-bold text-slate-800">Để tự động kết nối cho mọi người khi lên Vercel:</p>
